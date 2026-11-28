@@ -10,6 +10,7 @@ import type {
   RunResultData,
   SourceRequest,
 } from './types';
+import { API_BASE_URL, isLocalUrl, normalizeBaseUrl } from './config';
 
 export class ApiError extends Error {
   readonly status: number;
@@ -23,19 +24,31 @@ export class ApiError extends Error {
   }
 }
 
-const DEFAULT_BASE_URL = 'http://127.0.0.1:8000';
+function unreachableMessage(baseUrl: string): string {
+  if (isLocalUrl(baseUrl)) {
+    return `Cannot reach the LexiCore backend at ${baseUrl}. Start it with: python -m uvicorn lexicore.api:app --port 8000`;
+  }
+  return `Cannot reach the LexiCore backend at ${baseUrl}. If it is hosted on a free plan it may be waking up — wait about a minute and try again.`;
+}
 
 export class LexiCoreApi {
   readonly baseUrl: string;
 
-  constructor(baseUrl: string = DEFAULT_BASE_URL) {
-    this.baseUrl = baseUrl;
+  constructor(baseUrl: string = API_BASE_URL) {
+    this.baseUrl = normalizeBaseUrl(baseUrl);
   }
 
   private async request<T>(
     path: string,
     options: RequestInit = {},
   ): Promise<ApiResponse<T>> {
+    if (!this.baseUrl) {
+      throw new ApiError(
+        'Cannot reach the LexiCore backend: no backend URL is configured for this deployment. Set VITE_API_URL in the hosting environment and redeploy.',
+        0,
+        null,
+      );
+    }
     let response: Response;
     try {
       response = await fetch(`${this.baseUrl}${path}`, {
@@ -46,14 +59,19 @@ export class LexiCoreApi {
         },
       });
     } catch (cause) {
+      throw new ApiError(unreachableMessage(this.baseUrl), 0, cause);
+    }
+
+    let payload: ApiResponse<T>;
+    try {
+      payload = (await response.json()) as ApiResponse<T>;
+    } catch (cause) {
       throw new ApiError(
-        `Cannot reach the LexiCore backend at ${this.baseUrl}. Start it with: python -m uvicorn lexicore.api:app --port 8000`,
-        0,
+        `The LexiCore backend at ${this.baseUrl} returned an unexpected response (${response.status}).`,
+        response.status,
         cause,
       );
     }
-
-    const payload = (await response.json()) as ApiResponse<T>;
     if (!response.ok) {
       const detail = (payload as unknown as { detail?: string })?.detail;
       throw new ApiError(detail ?? `Request failed (${response.status})`, response.status, payload);

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from typing import Any
 from uuid import uuid4
 
@@ -16,12 +17,31 @@ app = FastAPI(
     version=__version__,
     description="Compiler pipeline and debugger service for the LexiCore IDE.",
 )
+# Browsers only let a page call this API if its origin is listed here.
+# Override with CORS_ORIGINS (comma-separated) on the host, e.g. Render.
+DEFAULT_CORS_ORIGINS = [
+    "https://lexi-core-visual-compiler-studio.vercel.app",
+    "http://localhost:5173",
+    "http://127.0.0.1:5173",
+    "http://localhost:4173",
+    "http://127.0.0.1:4173",
+]
+
+
+def cors_origins() -> list[str]:
+    raw = os.environ.get("CORS_ORIGINS", "")
+    origins = [item.strip().rstrip("/") for item in raw.split(",") if item.strip()]
+    return origins or DEFAULT_CORS_ORIGINS
+
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=cors_origins(),
+    # Optional, e.g. to allow this project's Vercel preview deployments.
+    allow_origin_regex=os.environ.get("CORS_ORIGIN_REGEX") or None,
     allow_credentials=False,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
+    allow_headers=["Content-Type"],
 )
 
 sessions: dict[str, dict[str, Any]] = {}

@@ -10,6 +10,7 @@ import {
   type ReactNode,
 } from 'react';
 import { ApiError, LexiCoreApi } from '../api/client';
+import { API_BASE_URL, LOCAL_BACKEND_URL } from '../api/config';
 import type {
   CompileData,
   DebugAction,
@@ -90,13 +91,21 @@ const DEFAULT_SETTINGS: Settings = {
   sideBarWidth: 240,
   rightPanelWidth: 360,
   bottomPanelHeight: 220,
-  apiBaseUrl: import.meta.env.VITE_API_URL ?? 'http://127.0.0.1:8000',
+  apiBaseUrl: API_BASE_URL,
 };
 
 function loadSettings(): Settings {
   try {
     const raw = localStorage.getItem('lexicore.settings');
-    if (raw) return { ...DEFAULT_SETTINGS, ...(JSON.parse(raw) as Partial<Settings>) };
+    if (raw) {
+      const saved = JSON.parse(raw) as Partial<Settings>;
+      // Older builds persisted the localhost default; never let that stale value
+      // override the deployment's configured backend URL.
+      if (!saved.apiBaseUrl?.trim() || saved.apiBaseUrl.replace(/\/+$/, '') === LOCAL_BACKEND_URL) {
+        delete saved.apiBaseUrl;
+      }
+      return { ...DEFAULT_SETTINGS, ...saved };
+    }
   } catch {
     // ignore malformed persisted settings
   }

@@ -142,3 +142,36 @@ describe('LexiCoreApi', () => {
     });
   });
 });
+
+describe('API base URL configuration', () => {
+  it('prefers VITE_API_URL and strips trailing slashes', async () => {
+    const { resolveApiBaseUrl } = await import('./config');
+    expect(resolveApiBaseUrl('https://lexicore.example.com/')).toBe('https://lexicore.example.com');
+  });
+
+  it('falls back to the local backend only when the page itself is local', async () => {
+    const { resolveApiBaseUrl, LOCAL_BACKEND_URL } = await import('./config');
+    expect(window.location.hostname).toBe('localhost');
+    expect(resolveApiBaseUrl('')).toBe(LOCAL_BACKEND_URL);
+  });
+
+  it('explains a missing production backend URL instead of calling localhost', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    const api = new LexiCoreApi('');
+
+    await expect(api.health()).rejects.toThrow('no backend URL is configured');
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('reports a non-JSON gateway response clearly', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+      ok: false,
+      status: 502,
+      json: async () => { throw new SyntaxError('Unexpected token <'); },
+    }));
+    const api = new LexiCoreApi('https://lexicore.example.com');
+
+    await expect(api.health()).rejects.toMatchObject({ status: 502 });
+  });
+});
